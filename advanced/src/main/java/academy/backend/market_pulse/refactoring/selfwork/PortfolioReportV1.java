@@ -12,41 +12,68 @@ import java.util.List;
 public class PortfolioReportV1 {
 
     public String render(List<Holding> holdings) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("Портфель\n");
-        sb.append("--------\n");
+        StringBuilder builder = new StringBuilder("Портфель\n--------\n");
         if (holdings.isEmpty()) {
-            sb.append("Пусто\n");
-            return sb.toString();
+            return builder.append("Пусто\n").toString();
         }
+
+        processHoldings(holdings, builder);
+        appendSummary(holdings, builder);
+        return builder.toString();
+    }
+
+    private void processHoldings(List<Holding> holdings, StringBuilder builder) {
+        for (Holding holding : holdings) {
+            builder.append(holding.ticker()).append(": ")
+                    .append(holding.quantity()).append(" шт., ")
+                    .append(formatPnl(positionPnl(holding))).append("\n");
+        }
+    }
+
+    private void appendSummary(List<Holding> holdings, StringBuilder builder) {
         BigDecimal totalCost = BigDecimal.ZERO;
         BigDecimal totalValue = BigDecimal.ZERO;
-        Holding best = null;
-        Holding worst = null;
-        for (Holding h : holdings) {
-            BigDecimal cost = h.buyPrice().multiply(BigDecimal.valueOf(h.quantity()));
-            BigDecimal value = h.currentPrice().multiply(BigDecimal.valueOf(h.quantity()));
-            totalCost = totalCost.add(cost);
-            totalValue = totalValue.add(value);
-            BigDecimal pnl = value.subtract(cost);
-            String sign = pnl.signum() > 0 ? "+" : "";
-            sb.append(h.ticker()).append(": ").append(h.quantity()).append(" шт., ")
-                    .append(sign).append(pnl.setScale(2, RoundingMode.HALF_UP)).append("\n");
-            if (best == null || pnl.compareTo(best.currentPrice().subtract(best.buyPrice())
-                    .multiply(BigDecimal.valueOf(best.quantity()))) > 0) {
-                best = h;
+        Holding best = holdings.get(0);
+        Holding worst = holdings.get(0);
+
+        for (Holding holding : holdings) {
+            totalCost = totalCost.add(positionCost(holding));
+            totalValue = totalValue.add(positionValue(holding));
+
+            BigDecimal pnl = positionPnl(holding);
+            if (pnl.compareTo(positionPnl(best)) > 0) {
+                best = holding;
             }
-            if (worst == null || pnl.compareTo(worst.currentPrice().subtract(worst.buyPrice())
-                    .multiply(BigDecimal.valueOf(worst.quantity()))) < 0) {
-                worst = h;
+            if (pnl.compareTo(positionPnl(worst)) < 0) {
+                worst = holding;
             }
         }
+
         BigDecimal totalPnl = totalValue.subtract(totalCost);
-        String totalSign = totalPnl.signum() > 0 ? "+" : "";
-        sb.append("Итого: ").append(totalValue.setScale(2, RoundingMode.HALF_UP))
-                .append(" (").append(totalSign).append(totalPnl.setScale(2, RoundingMode.HALF_UP)).append(")\n");
-        sb.append("Лучшая: ").append(best.ticker()).append("\n");
-        sb.append("Худшая: ").append(worst.ticker()).append("\n");
-        return sb.toString();
+        builder.append("Итого: ").append(formatMoney(totalValue))
+                .append(" (").append(formatPnl(totalPnl)).append(")\n");
+        builder.append("Лучшая: ").append(best.ticker()).append("\n");
+        builder.append("Худшая: ").append(worst.ticker()).append("\n");
+    }
+
+    private BigDecimal positionCost(Holding holding) {
+        return holding.buyPrice().multiply(BigDecimal.valueOf(holding.quantity()));
+    }
+
+    private BigDecimal positionValue(Holding holding) {
+        return holding.currentPrice().multiply(BigDecimal.valueOf(holding.quantity()));
+    }
+
+    private BigDecimal positionPnl(Holding holding) {
+        return positionValue(holding).subtract(positionCost(holding));
+    }
+
+    private String formatPnl(BigDecimal pnl) {
+        String sign = pnl.signum() > 0 ? "+" : "";
+        return sign + formatMoney(pnl);
+    }
+
+    private String formatMoney(BigDecimal amount) {
+        return amount.setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 }
