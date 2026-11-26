@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-/** Диспетчер считает сроки, пул занимается только HTTP. Все поля подписок защищены gate. */
 public final class QuoteSubscriptionService implements AutoCloseable {
     @FunctionalInterface
     public interface PriceLoader {
@@ -69,7 +68,6 @@ public final class QuoteSubscriptionService implements AutoCloseable {
         }
     }
 
-    /** Отмена одной подписки: queued-задача проверит cancelled, выполняющаяся получит interrupt. */
     public boolean remove(String ticker) {
         String normalized = Objects.requireNonNull(ticker).trim().toUpperCase(Locale.ROOT);
         synchronized (gate) {
@@ -81,7 +79,6 @@ public final class QuoteSubscriptionService implements AutoCloseable {
                 return false;
             }
             subscription.cancelled = true;
-            // Под gate runner не успеет закончить эту задачу и начать другую до interrupt.
             if (subscription.runner != null) {
                 subscription.runner.interrupt();
             }
@@ -112,7 +109,6 @@ public final class QuoteSubscriptionService implements AutoCloseable {
                     while (iterator.hasNext()) {
                         Subscription subscription = iterator.next();
                         if (now - subscription.expiresAt >= 0) {
-                            // Сохраняем выполняющуюся подписку до completion, без повторной регистрации.
                             if (!subscription.inFlight) {
                                 iterator.remove();
                             }
@@ -129,7 +125,7 @@ public final class QuoteSubscriptionService implements AutoCloseable {
                     if (due.isEmpty()) {
                         long millis = Math.max(1, Math.min(1_000, waitNanos / 1_000_000));
                         gate.wait(millis);
-                        continue; // condition loop: notify не означает, что работа уже появилась
+                        continue;
                     }
                 }
                 for (Subscription subscription : due) {
@@ -153,7 +149,6 @@ public final class QuoteSubscriptionService implements AutoCloseable {
     private void refresh(Subscription subscription) {
         try {
             synchronized (gate) {
-                // Срок мог истечь, пока задача лежала в стеке.
                 if (closed || subscription.cancelled || System.nanoTime() - subscription.expiresAt >= 0) {
                     return;
                 }
@@ -169,7 +164,7 @@ public final class QuoteSubscriptionService implements AutoCloseable {
             synchronized (gate) {
                 subscription.runner = null;
                 subscription.inFlight = false;
-                subscription.nextRun = System.nanoTime() + subscription.interval; // fixed delay
+                subscription.nextRun = System.nanoTime() + subscription.interval;
                 gate.notifyAll();
             }
         }
@@ -178,7 +173,6 @@ public final class QuoteSubscriptionService implements AutoCloseable {
     private void emit(Subscription subscription, String line) {
         synchronized (gate) {
             if (!closed && !subscription.cancelled && !Thread.currentThread().isInterrupted()) {
-                // Короткий вывод согласован с remove: после возврата remove новых сообщений нет.
                 output.accept(line);
             }
         }
